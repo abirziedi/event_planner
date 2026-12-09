@@ -110,6 +110,62 @@ class AdditionalFeaturesTest extends TestCase
             ->assertSee('BLOCKED');
     }
 
+    public function test_admin_can_create_update_and_delete_categories(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $this->actingAs($admin)
+            ->post(route('admin.categories.store'), ['name' => 'Technology'])
+            ->assertRedirect(route('admin.categories.index'));
+
+        $category = Category::where('name', 'Technology')->firstOrFail();
+
+        $this->put(route('admin.categories.update', $category), ['name' => 'Community'])
+            ->assertRedirect(route('admin.categories.index'));
+
+        $this->assertDatabaseHas('categories', [
+            'id' => $category->id,
+            'name' => 'Community',
+        ]);
+
+        $this->from(route('admin.categories.create'))
+            ->post(route('admin.categories.store'), ['name' => 'Community'])
+            ->assertSessionHasErrors('name');
+
+        $this->delete(route('admin.categories.destroy', $category))
+            ->assertRedirect(route('admin.categories.index'));
+
+        $this->assertDatabaseMissing('categories', ['id' => $category->id]);
+    }
+
+    public function test_admin_cannot_delete_a_category_used_by_an_event(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $category = Category::create(['name' => 'Community']);
+        Event::create([
+            'title' => 'Open Day',
+            'description' => 'Public event',
+            'start_date' => now()->addDay(),
+            'end_date' => now()->addDays(2),
+            'place' => 'City Hall',
+            'capacity' => 50,
+            'is_free' => true,
+            'category_id' => $category->id,
+            'created_by' => $admin->id,
+        ]);
+
+        $this->actingAs($admin)
+            ->from(route('admin.categories.index'))
+            ->delete(route('admin.categories.destroy', $category))
+            ->assertRedirect(route('admin.categories.index'))
+            ->assertSessionHas('error');
+
+        $this->assertDatabaseHas('categories', [
+            'id' => $category->id,
+            'name' => 'Community',
+        ]);
+    }
+
     public function test_users_can_send_feedback_and_event_questions_for_admin_review(): void
     {
         $user = User::factory()->create();
@@ -153,6 +209,50 @@ class AdditionalFeaturesTest extends TestCase
             ->assertOk()
             ->assertSee('Please add more event filters.')
             ->assertSee('Is the venue accessible?');
+    }
+
+    public function test_users_can_manage_general_feedback_sent_to_the_admin(): void
+    {
+        $user = User::factory()->create();
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $this->actingAs($user)
+            ->post(route('feedback.store'), [
+                'subject' => 'Original suggestion',
+                'message' => 'Please add more event filters.',
+            ])
+            ->assertRedirect();
+
+        $message = UserMessage::where('user_id', $user->id)
+            ->where('type', UserMessage::TYPE_FEEDBACK)
+            ->firstOrFail();
+
+        $this->actingAs($admin)
+            ->get(route('admin.messages.index'))
+            ->assertOk()
+            ->assertSee('Original suggestion')
+            ->assertSee('Please add more event filters.');
+
+        $this->actingAs($user)
+            ->get(route('messages.mine'))
+            ->assertOk()
+            ->assertSee('Original suggestion');
+
+        $this->patch(route('messages.update', $message), [
+            'subject' => 'Updated suggestion',
+            'message' => 'Please add date filters too.',
+        ])->assertRedirect(route('messages.mine'));
+
+        $this->assertDatabaseHas('user_messages', [
+            'id' => $message->id,
+            'subject' => 'Updated suggestion',
+            'message' => 'Please add date filters too.',
+        ]);
+
+        $this->delete(route('messages.destroy', $message))
+            ->assertRedirect(route('messages.mine'));
+
+        $this->assertDatabaseMissing('user_messages', ['id' => $message->id]);
     }
 
     public function test_admin_can_reply_to_an_event_question_and_user_can_read_the_reply(): void
