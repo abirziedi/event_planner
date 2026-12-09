@@ -1,0 +1,299 @@
+{
+  "info": {
+    "_postman_id": "eb5a9123-82a8-4700-a977-2e5e696452fa",
+    "name": "Event Planner - Tests Postman (sans paiement)",
+    "description": "Tests sans paiement : connexion, avis publics et cycle de vie d’un message feedback avec nettoyage.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://127.0.0.1:8000" },
+    { "key": "email", "value": "" },
+    { "key": "password", "value": "" },
+    { "key": "csrfToken", "value": "" },
+    { "key": "feedbackSubject", "value": "" },
+    { "key": "feedbackText", "value": "" },
+    { "key": "messageId", "value": "" },
+    { "key": "updatedFeedbackSubject", "value": "" },
+    { "key": "updatedFeedbackText", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1 - GET login et CSRF",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/login"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('GET /login répond 200', function () { pm.response.to.have.status(200); });",
+            "const match = pm.response.text().match(/name=\"_token\"\\s+value=\"([^\"]+)\"/);",
+            "pm.test('Le formulaire contient un token CSRF', function () { pm.expect(match).to.not.equal(null); });",
+            "if (match) pm.collectionVariables.set('csrfToken', match[1]);"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "2 - POST login",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Accept", "value": "text/html" },
+          { "key": "Content-Type", "value": "application/x-www-form-urlencoded" }
+        ],
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            { "key": "_token", "value": "{{csrfToken}}" },
+            { "key": "email", "value": "{{email}}" },
+            { "key": "password", "value": "{{password}}" }
+          ]
+        },
+        "url": "{{baseUrl}}/login"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('La connexion réussie redirige', function () { pm.response.to.have.status(302); });"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "3 - GET accueil et renouveler CSRF",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('La page d’accueil répond 200', function () { pm.response.to.have.status(200); });",
+            "const match = pm.response.text().match(/<meta\\s+name=\"csrf-token\"\\s+content=\"([^\"]+)\"/);",
+            "pm.test('La page fournit le token CSRF', function () { pm.expect(match).to.not.equal(null); });",
+            "if (match) pm.collectionVariables.set('csrfToken', match[1]);"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "4 - GET avis publics",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Accept", "value": "text/html" }],
+        "url": "{{baseUrl}}/reviews"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Les avis publics répondent 200', function () { pm.response.to.have.status(200); });",
+            "pm.test('La page des avis est affichée', function () { pm.expect(pm.response.text()).to.include('Avis des utilisateurs'); });"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "5 - GET formulaire feedback",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Accept", "value": "text/html" }],
+        "url": "{{baseUrl}}/feedback"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Le formulaire feedback répond 200', function () { pm.response.to.have.status(200); });",
+            "pm.test('Le formulaire de message est affiché', function () { pm.expect(pm.response.text()).to.include('Envoyer un message'); });"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "6 - POST créer feedback temporaire",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Accept", "value": "text/html" },
+          { "key": "Content-Type", "value": "application/x-www-form-urlencoded" },
+          { "key": "X-CSRF-TOKEN", "value": "{{csrfToken}}" },
+          { "key": "Referer", "value": "{{baseUrl}}/feedback" }
+        ],
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            { "key": "_token", "value": "{{csrfToken}}" },
+            { "key": "subject", "value": "{{feedbackSubject}}" },
+            { "key": "message", "value": "{{feedbackText}}" }
+          ]
+        },
+        "url": "{{baseUrl}}/feedback"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const stamp = Date.now();",
+              "pm.collectionVariables.set('feedbackSubject', 'Postman test ' + stamp);",
+              "pm.collectionVariables.set('feedbackText', 'Temporary feedback created by Postman test ' + stamp);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Le feedback est accepté', function () { pm.response.to.have.status(302); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "7 - GET inbox vérifier le feedback créé",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Accept", "value": "text/html" }],
+        "url": "{{baseUrl}}/my-messages"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('La boîte de réception répond 200', function () { pm.response.to.have.status(200); });",
+            "const html = pm.response.text();",
+            "const subject = pm.collectionVariables.get('feedbackSubject');",
+            "const index = html.indexOf(subject);",
+            "pm.test('Le feedback créé est visible', function () { pm.expect(index).to.be.greaterThan(-1); });",
+            "if (index >= 0) { const match = html.slice(index).match(/action=\"[^\"]*\\/my-messages\\/(\\d+)\"/); pm.test('L’action du message expose son identifiant', function () { pm.expect(match).to.not.equal(null); }); if (match) pm.collectionVariables.set('messageId', match[1]); }"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "8 - PATCH modifier feedback",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Accept", "value": "text/html" },
+          { "key": "Content-Type", "value": "application/x-www-form-urlencoded" },
+          { "key": "X-CSRF-TOKEN", "value": "{{csrfToken}}" }
+        ],
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            { "key": "_token", "value": "{{csrfToken}}" },
+            { "key": "_method", "value": "PATCH" },
+            { "key": "subject", "value": "{{updatedFeedbackSubject}}" },
+            { "key": "message", "value": "{{updatedFeedbackText}}" }
+          ]
+        },
+        "url": "{{baseUrl}}/my-messages/{{messageId}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.set('updatedFeedbackSubject', pm.collectionVariables.get('feedbackSubject') + ' updated');",
+              "pm.collectionVariables.set('updatedFeedbackText', pm.collectionVariables.get('feedbackText') + ' edited');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('La modification du feedback redirige', function () { pm.response.to.have.status(302); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "9 - GET inbox vérifier la modification",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Accept", "value": "text/html" }],
+        "url": "{{baseUrl}}/my-messages"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('La boîte de réception après modification répond 200', function () { pm.response.to.have.status(200); });",
+            "pm.test('Les valeurs modifiées sont visibles', function () { const html = pm.response.text(); pm.expect(html).to.include(pm.collectionVariables.get('updatedFeedbackSubject')); pm.expect(html).to.include(pm.collectionVariables.get('updatedFeedbackText')); });"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "10 - DELETE supprimer le feedback temporaire",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Accept", "value": "text/html" },
+          { "key": "Content-Type", "value": "application/x-www-form-urlencoded" },
+          { "key": "X-CSRF-TOKEN", "value": "{{csrfToken}}" }
+        ],
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            { "key": "_token", "value": "{{csrfToken}}" },
+            { "key": "_method", "value": "DELETE" }
+          ]
+        },
+        "url": "{{baseUrl}}/my-messages/{{messageId}}"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('La suppression du feedback redirige', function () { pm.response.to.have.status(302); });"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "11 - GET inbox vérifier le nettoyage",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Accept", "value": "text/html" }],
+        "url": "{{baseUrl}}/my-messages"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('La boîte de réception après nettoyage répond 200', function () { pm.response.to.have.status(200); });",
+            "pm.test('Le feedback temporaire a été supprimé', function () { const html = pm.response.text(); pm.expect(html).to.not.include(pm.collectionVariables.get('feedbackSubject')); pm.expect(html).to.not.include(pm.collectionVariables.get('updatedFeedbackSubject')); });"
+          ]
+        }
+      }]
+    }
+  ],
+  "protocolProfileBehavior": {
+    "followRedirects": false
+  }
+}
